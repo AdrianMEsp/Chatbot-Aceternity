@@ -1,6 +1,9 @@
 import { openai } from "@ai-sdk/openai";
-import { streamText } from "ai";
+import { convertToModelMessages, streamText } from "ai";
 import { neon } from '@neondatabase/serverless';
+import { cavemanSkill } from "@/lib/skills/caverman";
+import { onboardingCROSkill } from "@/lib/skills/onboarding-cro";
+import { captureLead } from "@/lib/tools/leadTool";
 
 const sql = neon(process.env.DATABASE_URL!);
 
@@ -10,19 +13,37 @@ export async function POST(req: Request) {
   const result = await streamText({
     model: openai("gpt-4-turbo"),
     system:
-      "You are a helpful assistant created by Neon.tech and Aceternity. Your job is to answer questions asked by the user in a polite and respectful manner. Always answer in markdown.",
-    messages,
+      `${cavemanSkill}\n\n
+
+    ${onboardingCROSkill}
+
+---
+
+## Rol adicional: Calificación de leads
+
+Cuando el usuario muestre interés en contratar o hablar con ventas, cambiá al modo de calificación:
+- Recopilá de forma conversacional: nombre, email, presupuesto e interés (bajo/medio/alto).
+- Cuando tengas los 4 datos confirmados, llamá a captureLead.
+- Nunca inventes información.`,
+
+    messages: await convertToModelMessages(messages),
+    tools: { captureLead },
     onFinish: async (completion) => {
       try {
-        const lastMessage = messages[messages.length - 1];
+        const lastUserMessage = messages.slice().reverse().find((m: any) => m.role === "user");
+        const userMessageText =
+          lastUserMessage?.content ||
+          lastUserMessage?.parts?.find((p: any) => p.type === "text")?.text ||
+          "";
+
         await sql`
           INSERT INTO chat_history (
             user_message,
             assistant_message,
             created_at
           ) VALUES (
-            ${lastMessage.content},
-            ${completion},
+            ${userMessageText},
+            ${completion.text},
             NOW()
           )
         `;
@@ -32,5 +53,5 @@ export async function POST(req: Request) {
     }
   });
 
-  return result.toDataStreamResponse();
+  return result.toUIMessageStreamResponse();
 }

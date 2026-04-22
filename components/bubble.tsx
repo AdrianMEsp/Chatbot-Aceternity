@@ -19,7 +19,8 @@ import {
   animate,
 } from "framer-motion";
 
-import { useChat } from "ai/react";
+import { useChat } from "@ai-sdk/react";
+import { UIMessage } from "ai";
 import Markdown from "react-markdown";
 import { cn } from "@/lib/utils";
 
@@ -35,18 +36,29 @@ export const Bubble = () => {
   const messageHistoryRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
 
+  const [input, setInput] = useState("");
   const {
     messages,
-    input,
-    handleInputChange,
-    handleSubmit,
-    append,
-    isLoading,
+    sendMessage,
+    status,
     stop,
     setMessages,
   } = useChat({
-    keepLastMessageOnError: true,
+    // options
   });
+
+  const isLoading = status === "submitted" || status === "streaming";
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setInput(e.target.value);
+  };
+
+  const handleSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!input.trim() || isLoading) return;
+    sendMessage({ text: input });
+    setInput("");
+  };
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -78,12 +90,7 @@ export const Bubble = () => {
   ];
 
   const handleBlockClick = (content: string) => {
-    append({
-      role: "user",
-      content: content,
-    });
-
-    handleSubmit();
+    sendMessage({ text: content });
   };
 
   useEffect(() => {
@@ -284,13 +291,13 @@ export const Bubble = () => {
                 className="p-2 flex flex-1 overflow-y-auto"
               >
                 <div className="flex flex-1 flex-col">
-                  {messages.map((message) => (
+                  {messages.map((message: UIMessage) => (
                     <div key={message.id}>
                       {message.role === "user" ? (
-                        <UserMessage content={message.content} />
+                        <UserMessage message={message} />
                       ) : (
                         <>
-                          <AIMessage content={message.content} />
+                          <AIMessage message={message} />
                         </>
                       )}
                     </div>
@@ -371,23 +378,30 @@ export const Bubble = () => {
   );
 };
 
-const UserMessage = ({ content }: { content: string }) => {
+const getMessageText = (message: UIMessage) => {
+  return message.parts
+    .filter((part) => part.type === "text")
+    .map((part: any) => part.text)
+    .join("");
+};
+
+const UserMessage = ({ message }: { message: UIMessage }) => {
   return (
     <div className="p-2 rounded-lg flex gap-2 items-start justify-end">
       <div className="text-sm px-4 py-2 rounded-lg shadow-derek w-fit bg-gradient-to-br from-pink-500 to-violet-600 text-white">
-        {content}
+        {getMessageText(message)}
       </div>
     </div>
   );
 };
 
-const AIMessage = ({ content }: { content: string }) => {
+const AIMessage = ({ message }: { message: UIMessage }) => {
   return (
     <div className="p-2 rounded-lg flex gap-2 items-start">
       <div className="h-8 w-8 rounded-full flex-shrink-0 flex items-center justify-center bg-gradient-to-br from-green-500 to-violet-600">
       </div>
       <div className="text-sm px-2 py-2 rounded-lg shadow-derek w-fit bg-white text-black">
-        <Markdown>{useAnimatedText(content)}</Markdown>
+        <Markdown>{useAnimatedText(getMessageText(message))}</Markdown>
       </div>
     </div>
   );
